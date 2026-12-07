@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "3.7",
-  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.7/posudomoyka.apk",
-  "notes": "Выбор роли при входе. Изменить роль можно в настройках."
+  "versionCode": 20,
+  "versionName": "3.8",
+  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.8/posudomoyka.apk",
+  "notes": "Повтор заказа на тот же день недели. Стрелками можно выбрать дату прошлого заказа."
 }
