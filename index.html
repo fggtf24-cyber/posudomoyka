@@ -173,6 +173,9 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
 .cut { position: absolute; left: 50%; top: -34px; width: 100px; height: 74px; margin-left: -50px; overflow: visible; fill: var(--paper); }
 .fab { top: -28px !important; width: 60px; height: 60px; margin-left: -30px; background: var(--sand); border: 1.5px solid var(--ink); border-radius: 99px; }
 @media (prefers-reduced-motion: reduce) { .gauge i, .tab svg, .ind { transition: none; } .pick-back, .pick-panel { transition: none; } }
+#foodRoleDialog { max-width: calc(100vw - 32px); padding: 20px; border: 1px solid var(--stone); border-radius: 16px; background: var(--paper); color: var(--ink); }
+#foodRoleDialog .row, #foodRoleDialog form { margin-top: 12px; }
+#foodRoleDialog::backdrop { background: rgba(17, 17, 17, .35); }
 </style>
 </head>
 <body>
@@ -227,15 +230,6 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
       <input id="nameInput" maxlength="20" placeholder="Ваше имя" aria-label="Ваше имя" autocomplete="given-name">
       <button class="chip" type="submit">Готово</button>
     </form>
-  </section>
-
-  <section>
-    <p class="label" id="foodRoleLabel"></p>
-    <div class="row">
-      <button type="button" class="chip ghost" id="foodCook">Я готовлю</button>
-      <button type="button" class="chip ghost" id="foodOrder">Я заказываю</button>
-    </div>
-    <p class="note" id="foodRoleStatus" role="status" hidden></p>
   </section>
 
   <section>
@@ -294,6 +288,11 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
   </header>
 
   <section>
+    <div class="row">
+      <p class="label" id="foodRoleLabel"></p>
+      <button type="button" class="linkbtn" id="changeFoodRole">Изменить роль</button>
+    </div>
+    <p class="note" id="foodRoleStatus" role="status" hidden></p>
     <p class="label">Уведомления</p>
     <label class="tgl"><span>Напоминать о сроках<small>За 15 минут до разгрузки (17:00) и до конца двух часов на загрузку.</small></span><input type="checkbox" id="pushRem"></label>
     <label class="tgl"><span>Сообщать, когда разгрузили или загрузили<small>Приходит почти сразу после нажатия.</small></span><input type="checkbox" id="pushNews"></label>
@@ -330,6 +329,14 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
   <button class="tab" role="tab" aria-controls="p2"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>НАСТРОЙКИ</span></button>
 </nav>
 
+<dialog id="foodRoleDialog" aria-labelledby="foodRoleTitle">
+  <p class="label" id="foodRoleTitle">Выбери свою роль</p>
+  <div class="row">
+    <button type="button" class="chip ghost" id="foodCook">Я готовлю</button>
+    <button type="button" class="chip ghost" id="foodOrder">Я заказываю</button>
+  </div>
+  <form method="dialog"><button class="linkbtn">Закрыть</button></form>
+</dialog>
 <script>
 // Отметки и меню лежат в Firestore. Ключи веб-приложения Firebase публичные по задумке, доступ ограничивают правила из firestore.rules.
 const FIREBASE = {
@@ -510,26 +517,32 @@ const emptyWeek = () => Object.fromEntries(DAYS.map(([k]) => [k, []]));
 const NAME_KEY = "posuda-name";
 let me = ""; try { me = localStorage.getItem(NAME_KEY) || ""; } catch {}
 const names = by => by.split(",").map(n => n.trim()).filter(Boolean);
+let foodRole = pushPrefs().role || "";
+try { foodRole = localStorage.getItem("posuda-food-role") || foodRole; } catch {}
 function renderFoodRole() {
-  const role = pushPrefs().role;
-  $("foodRoleLabel").textContent = role === "cook" ? "Ты готовишь" : role === "order" ? "Ты заказываешь" : "Выбери свою роль";
-  $("foodCook").setAttribute("aria-pressed", role === "cook");
-  $("foodOrder").setAttribute("aria-pressed", role === "order");
+  $("foodRoleLabel").textContent = foodRole === "cook" ? "Ты готовишь" : foodRole === "order" ? "Ты заказываешь" : "Роль не выбрана";
 }
-async function chooseFoodRole(role) {
-  $("foodRoleStatus").hidden = false;
-  if (!me) { $("foodRoleStatus").textContent = "Сначала укажи ник."; return; }
-  $("foodRoleStatus").textContent = "";
-  if (await setPush("role", role)) { $("foodRoleStatus").hidden = true; renderFoodRole(); }
-  else $("foodRoleStatus").textContent = "Не удалось включить уведомления. На iPhone открой приложение с экрана «Домой» и разреши уведомления.";
+async function syncFoodRole(askPermission) {
+  const ok = await setPush("role", foodRole, askPermission);
+  $("foodRoleStatus").hidden = ok;
+  $("foodRoleStatus").textContent = ok ? "" : "Чтобы получать уведомления, разреши их в настройках устройства и выбери роль ещё раз.";
+}
+function chooseFoodRole(role) {
+  foodRole = role;
+  try { localStorage.setItem("posuda-food-role", role); } catch {}
+  $("foodRoleDialog").close();
+  renderFoodRole();
+  syncFoodRole(true);
 }
 $("foodCook").onclick = () => chooseFoodRole("cook");
 $("foodOrder").onclick = () => chooseFoodRole("order");
+$("changeFoodRole").onclick = () => $("foodRoleDialog").showModal();
 renderFoodRole();
+if (!foodRole) $("foodRoleDialog").showModal();
 function setMe(n) {
   me = n.replace(/,/g, "").trim().slice(0, 20); // запятая разделяет ники у блюда
   try { me ? localStorage.setItem(NAME_KEY, me) : localStorage.removeItem(NAME_KEY); } catch {}
-  if (pushPrefs().role) setPush("role", pushPrefs().role, false);
+  if (foodRole && typeof Notification !== "undefined" && Notification.permission === "granted") syncFoodRole(false);
   renderMenu();
 }
 // список блюд живёт в базе; до её ответа меню пустое
