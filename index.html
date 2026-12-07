@@ -176,6 +176,10 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
 #foodRoleDialog { max-width: calc(100vw - 32px); padding: 20px; border: 1px solid var(--stone); border-radius: 16px; background: var(--paper); color: var(--ink); }
 #foodRoleDialog .row, #foodRoleDialog form { margin-top: 12px; }
 #foodRoleDialog::backdrop { background: rgba(17, 17, 17, .35); }
+ .repeat-order { grid-column: 2; background: #eee9de; border: 1px solid var(--stone); border-radius: 15px; padding: 12px; margin-bottom: 6px; }
+.repeat-order .chips span { padding: 3px 10px; }
+.repeat-order > button { margin-top: 8px; }
+.repeat-order .row button { min-width: 32px; }
 </style>
 </head>
 <body>
@@ -542,11 +546,13 @@ if (!foodRole) $("foodRoleDialog").showModal();
 function setMe(n) {
   me = n.replace(/,/g, "").trim().slice(0, 20); // запятая разделяет ники у блюда
   try { me ? localStorage.setItem(NAME_KEY, me) : localStorage.removeItem(NAME_KEY); } catch {}
+  if (loadedOrderMenu) rememberOrders(loadedOrderMenu);
   if (foodRole && typeof Notification !== "undefined" && Notification.permission === "granted") syncFoodRole(false);
   renderMenu();
 }
 // список блюд живёт в базе; до её ответа меню пустое
 let menu = cleanMenu({});
+let loadedOrderMenu = null;
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 // какую категорию списка блюд показывать — у каждого телефона своя
 const CAT_KEY = "posuda-cat";
@@ -708,9 +714,69 @@ document.addEventListener("click", e => { if (dragClick) { e.stopPropagation(); 
 document.addEventListener("contextmenu", e => { if (drag) e.preventDefault(); });
 
 let showPast = false, showNext = null; // null — следующая неделя раскрыта сама в субботу и воскресенье
+const historyKey = () => "posuda-order-history:" + me;
+const historyDates = new Map();
+function readOrderHistory() {
+  try { return JSON.parse(localStorage.getItem(historyKey()) || "{}") || {}; } catch { return {}; }
+}
+function orderDate(k, weekOf = mondayOf()) {
+  const d = new Date(weekOf + "T12:00");
+  d.setDate(d.getDate() + (isNext(k) ? 7 : 0) + DAYS.findIndex(([day]) => day === dayKey(k)));
+  return d.toLocaleDateString("sv");
+}
+function rememberOrders(m) {
+  if (!me || !/^\d{4}-\d{2}-\d{2}$/.test(m.weekOf)) return;
+  const history = readOrderHistory();
+  for (const [k] of DAYS) for (const key of [k, "n:" + k]) {
+    const date = orderDate(key, m.weekOf);
+    const picks = (isNext(key) ? m.next : m.week)[k];
+    const dishes = sortPicks(picks).filter(p => names(p.by).includes(me)).map(p => p.d);
+    if (dishes.length) history[date] = dishes;
+    else delete history[date];
+  }
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 90);
+  const recent = Object.fromEntries(Object.entries(history).filter(([d]) => d >= cutoff.toLocaleDateString("sv")));
+  try { localStorage.setItem(historyKey(), JSON.stringify(recent)); } catch {}
+}
+function repeatOrder(k, dishes) {
+  const chosen = [...dayOf(k)];
+  for (const d of dishes) {
+    const index = chosen.findIndex(p => p.d.toLowerCase() === d.toLowerCase());
+    if (index >= 0) {
+      const pick = chosen[index], people = names(pick.by);
+      if (!people.includes(me)) chosen[index] = { ...pick, by: [...people, me].join(", ") };
+    } else {
+      if (chosen.length >= 8) return showErr("Не хватает места: на день можно выбрать до 8 блюд.");
+      chosen.push({ d, by: me });
+    }
+  }
+  setDay(k, chosen);
+}
+function repeatCard(k, chosen, history) {
+  const date = orderDate(k), weekday = new Date(date + "T12:00").getDay();
+  if (!me || date < new Date().toLocaleDateString("sv") || chosen.some(p => names(p.by).includes(me))) return null;
+  const dates = Object.keys(history).filter(d => d < date && new Date(d + "T12:00").getDay() === weekday).sort().reverse();
+  if (!dates.length) return null;
+  const key = me + "|" + date;
+  const index = Math.max(0, dates.indexOf(historyDates.get(key)));
+  const selected = dates[index], dishes = history[selected];
+  const go = (step, text, label) => {
+    const button = el("button", { type: "button", className: "chip ghost", disabled: !dates[index + step], ariaLabel: label }, text);
+    button.onclick = () => { historyDates.set(key, dates[index + step]); renderMenu(); };
+    return button;
+  };
+  const displayDate = new Date(selected + "T12:00").toLocaleDateString("ru", { day: "numeric", month: "long" });
+  const arrows = dates.length > 1 ? el("div", {}, go(1, "‹", "Более ранний заказ"), go(-1, "›", "Более поздний заказ")) : "";
+  const repeat = el("button", { type: "button", className: "chip", onclick: () => repeatOrder(k, dishes) }, "Повторить заказ");
+  return el("aside", { className: "repeat-order" },
+    el("div", { className: "row" }, el("div", {}, el("p", { className: "label" }, "Твой прошлый заказ"), el("span", { className: "by" }, displayDate)), arrows),
+    el("div", { className: "chips" }, ...dishes.map(d => el("span", {}, d))), repeat);
+}
 function renderMenu() {
   // началась новая неделя — следующая становится текущей (если её планировали), база перезапишется при первом выборе
   if (menu.weekOf !== mondayOf()) menu = { ...menu, week: menu.weekOf === mondayOf(-7) ? menu.next : emptyWeek(), next: emptyWeek(), weekOf: mondayOf() };
+  const history = readOrderHistory();
   const t = (new Date().getDay() + 6) % 7;
   const dayRow = (k, name, today) => {
     const chosen = dayOf(k);
@@ -728,6 +794,8 @@ function renderMenu() {
     }), add);
     const lab = document.createElement("label"); lab.htmlFor = add.id; lab.textContent = name;
     const row = document.createElement("div"); row.className = "day" + (today ? " today" : ""); row.dataset.k = k; row.append(lab, cell);
+    const suggestion = repeatCard(k, chosen, history);
+    if (suggestion) row.append(suggestion);
     return row;
   };
   const rows = DAYS.map(([k, name], i) => dayRow(k, name, i === t));
@@ -950,7 +1018,7 @@ fb.then(f => {
     render();
     if (!s.metadata.fromCache) $("msg").hidden = true;
   }, lost);
-  f.watch(f.ref("menu"), s => { const m = cleanMenu(s.data()); if (m) { menu = m; renderMenu(); } }, lost);
+  f.watch(f.ref("menu"), s => { const m = cleanMenu(s.data()); if (m) { loadedOrderMenu = m; rememberOrders(m); menu = m; renderMenu(); } }, lost);
   f.watch(f.ref("lists"), s => { lists = cleanLists(s.data()); renderLists(); renderToday(); }, lost);
 }).catch(lost);
 </script>
