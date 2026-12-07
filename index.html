@@ -230,6 +230,15 @@ main { padding-bottom: calc(var(--bar-h) + 48px); }
   </section>
 
   <section>
+    <p class="label" id="foodRoleLabel"></p>
+    <div class="row">
+      <button type="button" class="chip ghost" id="foodCook">Я готовлю</button>
+      <button type="button" class="chip ghost" id="foodOrder">Я заказываю</button>
+    </div>
+    <p class="note" id="foodRoleStatus" role="status" hidden></p>
+  </section>
+
+  <section>
     <div class="row"><p class="label">Сегодня</p><span class="by" id="readyNote"></span></div>
     <div class="items" id="todayList"></div>
   </section>
@@ -421,30 +430,32 @@ function renderPush() {
       : "Этот браузер не умеет присылать уведомления.");
   }
 }
-async function setPush(kind, on) {
+async function setPush(kind, on, askPermission = true) {
   // разрешение спрашиваем сразу, пока длится нажатие: Safari на iPhone иначе откажет
-  const perm = on ? Notification.requestPermission() : null;
+  const perm = askPermission && on && typeof Notification !== "undefined" ? Notification.requestPermission() : null;
   const p = { ...pushPrefs(), [kind]: on };
   try {
     if (perm && await perm !== "granted") throw new Error("denied");
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw new Error("unsupported");
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
-    const any = p.news || p.reminders || p.todo || p.ready;
+    const any = p.news || p.reminders || p.todo || p.ready || p.role;
     if (!sub && any)
       sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(atob(PUSH_KEY.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0)) });
     if (sub) {
       const r = await fetch(PUSH + "/subscribe", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sub: sub.toJSON(), news: !!p.news, reminders: !!p.reminders, todo: !!p.todo, ready: !!p.ready }) });
-      if (!r.ok) throw new Error("server");
+        body: JSON.stringify({ sub: sub.toJSON(), news: !!p.news, reminders: !!p.reminders, todo: !!p.todo, ready: !!p.ready, role: p.role, name: me }) });
+      if (!r.ok || !(await r.json()).ok) throw new Error("server");
       if (!any) await sub.unsubscribe();
     }
     try { localStorage.setItem("posuda-push", JSON.stringify(p)); } catch {}
     pushNote("");
+    return true;
   } catch (e) {
     pushNote(e.message === "denied" ? "Уведомления запрещены. Разрешите их в настройках телефона для «Свинофермы»."
       : "Не получилось включить. Проверьте интернет и попробуйте ещё раз.");
-  }
-  renderPush();
+  } finally { renderPush(); }
+  return false;
 }
 $("pushRem").onchange = e => setPush("reminders", e.target.checked);
 $("pushNews").onchange = e => setPush("news", e.target.checked);
@@ -499,9 +510,26 @@ const emptyWeek = () => Object.fromEntries(DAYS.map(([k]) => [k, []]));
 const NAME_KEY = "posuda-name";
 let me = ""; try { me = localStorage.getItem(NAME_KEY) || ""; } catch {}
 const names = by => by.split(",").map(n => n.trim()).filter(Boolean);
+function renderFoodRole() {
+  const role = pushPrefs().role;
+  $("foodRoleLabel").textContent = role === "cook" ? "Ты готовишь" : role === "order" ? "Ты заказываешь" : "Выбери свою роль";
+  $("foodCook").setAttribute("aria-pressed", role === "cook");
+  $("foodOrder").setAttribute("aria-pressed", role === "order");
+}
+async function chooseFoodRole(role) {
+  $("foodRoleStatus").hidden = false;
+  if (!me) { $("foodRoleStatus").textContent = "Сначала укажи ник."; return; }
+  $("foodRoleStatus").textContent = "";
+  if (await setPush("role", role)) { $("foodRoleStatus").hidden = true; renderFoodRole(); }
+  else $("foodRoleStatus").textContent = "Не удалось включить уведомления. На iPhone открой приложение с экрана «Домой» и разреши уведомления.";
+}
+$("foodCook").onclick = () => chooseFoodRole("cook");
+$("foodOrder").onclick = () => chooseFoodRole("order");
+renderFoodRole();
 function setMe(n) {
   me = n.replace(/,/g, "").trim().slice(0, 20); // запятая разделяет ники у блюда
   try { me ? localStorage.setItem(NAME_KEY, me) : localStorage.removeItem(NAME_KEY); } catch {}
+  if (pushPrefs().role) setPush("role", pushPrefs().role, false);
   renderMenu();
 }
 // список блюд живёт в базе; до её ответа меню пустое
@@ -748,7 +776,7 @@ function renderMenu() {
 
 function saveMenu(patch) {
   menu = { ...menu, ...patch }; renderMenu();
-  write("menu", { cats: menu.cats, week: { ...menu.week, weekOf: menu.weekOf, next: menu.next } }).then(() => $("msg").hidden = true, e => dbErr(e, "Нет связи с базой. Меню сохранится, когда появится интернет."));
+  write("menu", { cats: menu.cats, week: { ...menu.week, weekOf: menu.weekOf, next: menu.next } }).then(() => { $("msg").hidden = true; }, e => dbErr(e, "Нет связи с базой. Меню сохранится, когда появится интернет."));
 }
 
 $("nameForm").onsubmit = e => { e.preventDefault(); if ($("nameInput").value.trim()) setMe($("nameInput").value); };
