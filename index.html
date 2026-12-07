@@ -409,6 +409,18 @@ const fb = (async () => {
   const db = fs.initializeFirestore(initializeApp(FIREBASE), { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
   return { ref: id => fs.doc(db, "app", id), set: fs.setDoc, watch: fs.onSnapshot,
     // элемент дописывается/убирается в массиве на сервере: одновременные правки двух людей не перетирают друг друга
+    async syncOrderHistory(nick, local, today) {
+      // Префикс даёт корректный ID даже для ников «.» и «..».
+      const days = fs.collection(db, "orderHistory", "nick-" + encodeURIComponent(nick), "days");
+      const cutoff = new Date(today + "T12:00");
+      cutoff.setDate(cutoff.getDate() - 90);
+      const since = cutoff.toLocaleDateString("sv");
+      const snapshot = await fs.getDocsFromServer(fs.query(days, fs.where(fs.documentId(), ">=", since), fs.limit(90)));
+      const archive = Object.fromEntries(snapshot.docs.filter(doc => doc.id < today).map(doc => [doc.id, doc.data().dishes]));
+      const missing = Object.entries(local).filter(([date, dishes]) => date < today && !archive[date] && dishes.length);
+      await Promise.allSettled(missing.map(([date, dishes]) => fs.setDoc(fs.doc(days, date), { dishes })));
+      return archive;
+    },
     replace: (id, data) => fs.setDoc(fs.doc(db, "app", id), data, { mergeFields: Object.keys(data) }),
     edit: (id, field, op, item) => fs.setDoc(fs.doc(db, "app", id), { [field]: op === "add" ? fs.arrayUnion(item) : fs.arrayRemove(item) }, { merge: true }) };
 })();
@@ -547,6 +559,7 @@ function setMe(n) {
   me = n.replace(/,/g, "").trim().slice(0, 20); // запятая разделяет ники у блюда
   try { me ? localStorage.setItem(NAME_KEY, me) : localStorage.removeItem(NAME_KEY); } catch {}
   if (loadedOrderMenu) rememberOrders(loadedOrderMenu);
+  syncOrderHistory();
   if (foodRole && typeof Notification !== "undefined" && Notification.permission === "granted") syncFoodRole(false);
   renderMenu();
 }
@@ -719,6 +732,34 @@ const historyDates = new Map();
 function readOrderHistory() {
   try { return JSON.parse(localStorage.getItem(historyKey()) || "{}") || {}; } catch { return {}; }
 }
+let archiveRefresh = null;
+let archiveSynced = "";
+let archivedNick = "";
+let archivedDates = new Set();
+function syncOrderHistory() {
+  const nick = me, today = new Date().toLocaleDateString("sv");
+  const key = nick + "|" + today;
+  if (!nick || !loadedOrderMenu || archiveRefresh || archiveSynced === key) return;
+  archiveRefresh = key;
+  fb.then(f => f.syncOrderHistory(nick, readOrderHistory(), today)).then(archive => {
+    if (me !== nick) return;
+    const history = { ...readOrderHistory(), ...archive };
+    try { localStorage.setItem(historyKey(), JSON.stringify(history)); } catch {}
+    archivedNick = nick;
+    archivedDates = new Set(Object.keys(archive));
+    archiveSynced = key;
+    renderMenu();
+  }).catch(() => {}).finally(() => {
+    archiveRefresh = null;
+    if (me && me !== nick) syncOrderHistory();
+  });
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    archiveSynced = "";
+    syncOrderHistory();
+  }
+});
 function orderDate(k, weekOf = mondayOf()) {
   const d = new Date(weekOf + "T12:00");
   d.setDate(d.getDate() + (isNext(k) ? 7 : 0) + DAYS.findIndex(([day]) => day === dayKey(k)));
@@ -729,6 +770,7 @@ function rememberOrders(m) {
   const history = readOrderHistory();
   for (const [k] of DAYS) for (const key of [k, "n:" + k]) {
     const date = orderDate(key, m.weekOf);
+    if (archivedNick === me && archivedDates.has(date)) continue;
     const picks = (isNext(key) ? m.next : m.week)[k];
     const dishes = sortPicks(picks).filter(p => names(p.by).includes(me)).map(p => p.d);
     if (dishes.length) history[date] = dishes;
@@ -1018,7 +1060,7 @@ fb.then(f => {
     render();
     if (!s.metadata.fromCache) $("msg").hidden = true;
   }, lost);
-  f.watch(f.ref("menu"), s => { const m = cleanMenu(s.data()); if (m) { loadedOrderMenu = m; rememberOrders(m); menu = m; renderMenu(); } }, lost);
+  f.watch(f.ref("menu"), s => { const m = cleanMenu(s.data()); if (m) { loadedOrderMenu = m; rememberOrders(m); syncOrderHistory(); menu = m; renderMenu(); } }, lost);
   f.watch(f.ref("lists"), s => { lists = cleanLists(s.data()); renderLists(); renderToday(); }, lost);
 }).catch(lost);
 </script>

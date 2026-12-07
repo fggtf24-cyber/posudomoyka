@@ -15,6 +15,31 @@ service cloud.firestore {
                    && request.resource.data.cats is list
                    && request.resource.data.cats.size() <= 30;
     }
+    match /orderHistory/{nick}/days/{date} {
+      // Ник — фильтр общего расписания, без проверки личности.
+      allow get: if true;
+      allow list: if request.query.limit <= 90;
+      allow create: if nick.size() > 0 && nick.size() <= 240
+                   && date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+                   && request.resource.data.keys().hasOnly(['dishes'])
+                   && request.resource.data.dishes is list
+                   && request.resource.data.dishes.size() > 0
+                   && request.resource.data.dishes.size() <= 8
+                   && validDish(request.resource.data.dishes, 0)
+                   && validDish(request.resource.data.dishes, 1)
+                   && validDish(request.resource.data.dishes, 2)
+                   && validDish(request.resource.data.dishes, 3)
+                   && validDish(request.resource.data.dishes, 4)
+                   && validDish(request.resource.data.dishes, 5)
+                   && validDish(request.resource.data.dishes, 6)
+                   && validDish(request.resource.data.dishes, 7);
+      allow update, delete: if false;
+
+      function validDish(dishes, index) {
+        return index >= dishes.size()
+            || (dishes[index] is string && dishes[index].size() > 0 && dishes[index].size() <= 40);
+      }
+    }
     match /app/lists {
       allow read: if true;
       allow write: if request.resource.data.keys().hasOnly(['shop', 'todo', 'ready'])
