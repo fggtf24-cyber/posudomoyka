@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "3.5",
-  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.5/posudomoyka.apk",
-  "notes": "Выбрали блюдо одни — перед удалением переспросим. Выбрали вместе с кем-то — убирается только ваш ник."
+  "versionCode": 18,
+  "versionName": "3.6",
+  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.6/posudomoyka.apk",
+  "notes": "Выбор роли, уведомления о заказах и напоминания выбрать еду на завтра."
 }
