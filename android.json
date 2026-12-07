@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "3.6",
-  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.6/posudomoyka.apk",
-  "notes": "Выбор роли, уведомления о заказах и напоминания выбрать еду на завтра."
+  "versionCode": 19,
+  "versionName": "3.7",
+  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.7/posudomoyka.apk",
+  "notes": "Выбор роли при входе. Изменить роль можно в настройках."
 }
