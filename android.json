@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "3.8",
-  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.8/posudomoyka.apk",
-  "notes": "Повтор заказа на тот же день недели. Стрелками можно выбрать дату прошлого заказа."
+  "versionCode": 21,
+  "versionName": "3.9",
+  "url": "https://github.com/fggtf24-cyber/posudomoyka/releases/download/v3.9/posudomoyka.apk",
+  "notes": "История заказов синхронизируется по нику между устройствами."
 }
